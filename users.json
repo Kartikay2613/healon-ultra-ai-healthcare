@@ -1,0 +1,10 @@
+{
+  "patients": {
+    "Kartikaysingh": "$2b$12$BoxXHSxzRH5gUF03/pfN8e/3BKX82R/fsf2DpUyyoIDSiYB5V9ycW"
+  },
+  "doctors": {},
+  "Shreya": {
+    "password": "ILOVESHREYA",
+    "role": "Patient"
+  }
+}

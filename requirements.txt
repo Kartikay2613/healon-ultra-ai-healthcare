@@ -1,0 +1,14 @@
+streamlit
+pandas
+numpy
+scikit-learn
+joblib
+matplotlib
+fpdf
+speechrecognition
+pytesseract
+pillow
+torch
+torchvision
+shap
+opencv-python

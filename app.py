@@ -14,6 +14,12 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import streamlit as st
+import asyncio
+import edge_tts
+import tempfile
+import os
+
+
 
 from datetime import datetime
 from PIL import Image
@@ -41,10 +47,10 @@ except:
     TORCH_AVAILABLE = False
 
 try:
-    import google.generativeai as genai
-    GEMINI_AVAILABLE = True
+    import requests
+    HF_AVAILABLE = True
 except:
-    GEMINI_AVAILABLE = False
+    HF_AVAILABLE = False
 
 # ===============================================================
 # STREAMLIT CONFIG
@@ -608,294 +614,282 @@ def explain_prediction(model,X,feature_names):
 # HEART DISEASE PREDICTION
 # ===============================================================
 
+# ==============================
+# ALL DISEASE PREDICTION MODULES
+# ==============================
+
+import joblib
+import numpy as np
+import streamlit as st
+
+# ==============================
+# HEART
+# ==============================
+
+import streamlit as st
+import numpy as np
+import joblib
+
+# ==========================================
+# COMMON RISK FUNCTION
+# ==========================================
+def get_status(value, normal_range, borderline_range=None):
+    if normal_range[0] <= value <= normal_range[1]:
+        return "🟢 Normal"
+    elif borderline_range and borderline_range[0] <= value <= borderline_range[1]:
+        return "🟡 Borderline"
+    else:
+        return "🔴 High Risk"
+
+
+# ==========================================
+# HEART DISEASE
+# ==========================================
 def heart_prediction():
 
-    st.header("Heart Disease AI Prediction")
+    st.header("❤️ Heart Disease AI Prediction")
 
-    st.markdown("Enter patient medical parameters")
-
-    col1,col2 = st.columns(2)
+    col1, col2 = st.columns(2)
 
     with col1:
+        age = st.slider("Age (20–60 ideal)", 20, 80)
 
-        age = st.slider("Age",20,80)
+        sex = st.selectbox("Sex", ["Male", "Female"])
 
-        sex = st.selectbox("Sex",["Male","Female"])
+        cholesterol = st.number_input("Cholesterol (<200 normal)", 100, 600)
+        st.write(get_status(cholesterol, (0, 200), (200, 240)))
 
-        cholesterol = st.number_input("Cholesterol",100,600)
-
-        resting_bp = st.number_input("Resting Blood Pressure",80,200)
+        resting_bp = st.number_input("Resting BP (90–120 normal)", 80, 200)
+        st.write(get_status(resting_bp, (90, 120), (120, 140)))
 
     with col2:
+        max_hr = st.number_input("Max Heart Rate (~220-age)", 60, 220)
+        st.write(get_status(max_hr, (120, 200)))
 
-        max_hr = st.number_input("Max Heart Rate",60,220)
+        exercise_angina = st.selectbox("Exercise Induced Angina", ["No", "Yes"])
+        if exercise_angina == "Yes":
+            st.error("🔴 Risk Indicator")
 
-        exercise_angina = st.selectbox("Exercise Induced Angina",["No","Yes"])
+        fasting_bs = st.selectbox("Fasting Blood Sugar >120", ["No", "Yes"])
+        if fasting_bs == "Yes":
+            st.warning("🟡 Elevated Sugar")
 
-        fasting_bs = st.selectbox("Fasting Blood Sugar >120",["No","Yes"])
-
-    sex_val = 1 if sex=="Male" else 0
-    angina_val = 1 if exercise_angina=="Yes" else 0
-    fbs_val = 1 if fasting_bs=="Yes" else 0
+    sex_val = 1 if sex == "Male" else 0
+    angina_val = 1 if exercise_angina == "Yes" else 0
+    fbs_val = 1 if fasting_bs == "Yes" else 0
 
     if st.button("Predict Heart Risk"):
 
-        model = load_model("heart")
+        model = joblib.load("models/heart_model.pkl")
 
-        if model is None:
-            return
-
-        X = np.array([[
-
-            age,
-            sex_val,
-            cholesterol,
-            resting_bp,
-            max_hr,
-            angina_val,
-            fbs_val
-
-        ]])
-
-        pred = model.predict(X)[0]
+        X = np.array([[age, sex_val, cholesterol, resting_bp, max_hr, angina_val, fbs_val]])
 
         prob = model.predict_proba(X)[0][1]
 
-        st.metric("Heart Disease Probability",f"{prob*100:.2f}%")
+        st.metric("Heart Disease Probability", f"{prob*100:.2f}%")
 
         if prob < 0.3:
-
-            st.success("Low Risk")
-
+            st.success("🟢 Low Risk")
         elif prob < 0.6:
-
-            st.warning("Moderate Risk")
-
+            st.warning("🟡 Moderate Risk")
         else:
+            st.error("🔴 High Risk")
 
-            st.error("High Risk")
+        st.info("Risk depends on cholesterol, BP, and heart performance.")
 
-        save_history(st.session_state.username,"Heart Prediction",prob)
-
-        explain_prediction(model,X,[])
+        st.session_state.last_prediction = {"disease": "Heart Disease", "probability": prob}
 
 
-# ===============================================================
-# DIABETES PREDICTION
-# ===============================================================
-
+# ==========================================
+# DIABETES
+# ==========================================
 def diabetes_prediction():
 
-    st.header("Diabetes AI Prediction")
+    st.header("🩸 Diabetes AI Prediction")
 
-    col1,col2 = st.columns(2)
+    col1, col2 = st.columns(2)
 
     with col1:
-
         pregnancies = st.number_input("Pregnancies")
 
-        glucose = st.number_input("Glucose Level")
+        glucose = st.number_input("Glucose (70–99 normal)")
+        st.write(get_status(glucose, (70, 99), (100, 125)))
 
-        blood_pressure = st.number_input("Blood Pressure")
+        blood_pressure = st.number_input("Blood Pressure (<120 normal)")
+        st.write(get_status(blood_pressure, (90, 120)))
 
     with col2:
+        bmi = st.number_input("BMI (18.5–24.9 ideal)")
+        st.write(get_status(bmi, (18.5, 24.9), (25, 30)))
 
-        bmi = st.number_input("BMI")
-
-        insulin = st.number_input("Insulin")
+        insulin = st.number_input("Insulin (2–25 normal)")
+        st.write(get_status(insulin, (2, 25)))
 
         age = st.number_input("Age")
 
     if st.button("Predict Diabetes"):
 
-        model = load_model("diabetes")
+        model = joblib.load("models/diabetes_model.pkl")
 
-        if model is None:
-            return
-
-        X = np.array([[
-
-            pregnancies,
-            glucose,
-            blood_pressure,
-            bmi,
-            insulin,
-            age
-
-        ]])
-
-        pred = model.predict(X)[0]
+        X = np.array([[pregnancies, glucose, blood_pressure, bmi, insulin, age]])
 
         prob = model.predict_proba(X)[0][1]
 
-        st.metric("Diabetes Probability",f"{prob*100:.2f}%")
+        st.metric("Diabetes Probability", f"{prob*100:.2f}%")
 
         if prob < 0.3:
-
-            st.success("Low Risk")
-
+            st.success("🟢 Low Risk")
         elif prob < 0.6:
-
-            st.warning("Moderate Risk")
-
+            st.warning("🟡 Moderate Risk")
         else:
+            st.error("🔴 High Risk")
 
-            st.error("High Risk")
+        st.info("Glucose and BMI are key indicators.")
 
-        save_history(st.session_state.username,"Diabetes Prediction",prob)
-
-        explain_prediction(model,X,[])
+        st.session_state.last_prediction = {"disease": "Diabetes", "probability": prob}
 
 
-# ===============================================================
-# CKD PREDICTION
-# ===============================================================
-
+# ==========================================
+# KIDNEY DISEASE
+# ==========================================
 def kidney_prediction():
 
-    st.header("Kidney Disease Prediction")
+    st.header("🧬 Kidney Disease Prediction")
 
-    creatinine = st.number_input("Serum Creatinine")
+    col1, col2 = st.columns(2)
 
-    gfr = st.number_input("Glomerular Filtration Rate")
+    with col1:
+        creatinine = st.number_input("Creatinine (0.6–1.2 normal)")
+        st.write(get_status(creatinine, (0.6, 1.2)))
 
-    bun = st.number_input("Blood Urea Nitrogen")
+        gfr = st.number_input("GFR (>=90 normal)")
+        st.write(get_status(gfr, (90, 120), (60, 89)))
 
-    blood_pressure = st.number_input("Blood Pressure")
+        bun = st.number_input("BUN (7–20 normal)")
+        st.write(get_status(bun, (7, 20)))
+
+        calcium = st.number_input("Calcium (8.5–10.5 normal)")
+        st.write(get_status(calcium, (8.5, 10.5)))
+
+    with col2:
+        hematuria = st.selectbox("Hematuria", ["No", "Yes"])
+        if hematuria == "Yes":
+            st.error("🔴 Blood in urine detected")
+
+        urine_ph = st.number_input("Urine pH (4.5–8 normal)")
+        st.write(get_status(urine_ph, (4.5, 8)))
+
+        bp = st.number_input("Blood Pressure (<120 normal)")
+        st.write(get_status(bp, (90, 120)))
+
+        water = st.number_input("Water Intake (2–3 L/day)")
+        st.write(get_status(water, (2, 3)))
+
+    hematuria_val = 1 if hematuria == "Yes" else 0
 
     if st.button("Predict CKD"):
 
-        model = load_model("kidney")
+        model = joblib.load("models/kidney_model.pkl")
 
-        if model is None:
-            return
-
-        X = np.array([[
-
-            creatinine,
-            gfr,
-            bun,
-            blood_pressure
-
-        ]])
-
-        pred = model.predict(X)[0]
+        X = np.array([[creatinine, gfr, bun, calcium, hematuria_val, urine_ph, bp, water]])
 
         prob = model.predict_proba(X)[0][1]
 
-        st.metric("Kidney Disease Probability",f"{prob*100:.2f}%")
+        st.metric("Kidney Disease Probability", f"{prob*100:.2f}%")
 
         if prob < 0.3:
-
-            st.success("Low Risk")
-
+            st.success("🟢 Low Risk")
         elif prob < 0.6:
-
-            st.warning("Moderate Risk")
-
+            st.warning("🟡 Moderate Risk")
         else:
+            st.error("🔴 High Risk")
 
-            st.error("High Risk")
+        st.info("Kidney function depends on creatinine, GFR, and hydration.")
 
-        save_history(st.session_state.username,"Kidney Prediction",prob)
-
-        explain_prediction(model,X,[])
+        st.session_state.last_prediction = {"disease": "Kidney Disease", "probability": prob}
 
 
-# ===============================================================
-# LIVER PREDICTION
-# ===============================================================
-
+# ==========================================
+# LIVER DISEASE
+# ==========================================
 def liver_prediction():
 
-    st.header("Liver Disease Prediction")
+    st.header("🧠 Liver Disease Prediction")
 
-    age = st.number_input("Age")
+    col1, col2 = st.columns(2)
 
-    bilirubin = st.number_input("Total Bilirubin")
+    with col1:
+        age = st.number_input("Age")
 
-    alkphos = st.number_input("Alkaline Phosphatase")
+        bilirubin = st.number_input("Bilirubin (0.1–1.2 normal)")
+        st.write(get_status(bilirubin, (0.1, 1.2)))
 
-    proteins = st.number_input("Total Proteins")
+        alkphos = st.number_input("Alkaline Phosphatase (44–147 normal)")
+        st.write(get_status(alkphos, (44, 147)))
+
+        alt = st.number_input("ALT (7–56 normal)")
+        st.write(get_status(alt, (7, 56)))
+
+    with col2:
+        ast = st.number_input("AST (10–40 normal)")
+        st.write(get_status(ast, (10, 40)))
+
+        proteins = st.number_input("Total Proteins (6–8.3 normal)")
+        st.write(get_status(proteins, (6, 8.3)))
+
+        albumin = st.number_input("Albumin (3.5–5 normal)")
+        st.write(get_status(albumin, (3.5, 5)))
 
     if st.button("Predict Liver Disease"):
 
-        model = load_model("liver")
+        model = joblib.load("models/liver_model.pkl")
 
-        if model is None:
-            return
-
-        X = np.array([[
-
-            age,
-            bilirubin,
-            alkphos,
-            proteins
-
-        ]])
-
-        pred = model.predict(X)[0]
+        X = np.array([[age, bilirubin, alkphos, alt, ast, proteins, albumin]])
 
         prob = model.predict_proba(X)[0][1]
 
-        st.metric("Liver Disease Probability",f"{prob*100:.2f}%")
+        st.metric("Liver Disease Probability", f"{prob*100:.2f}%")
 
         if prob < 0.3:
-
-            st.success("Low Risk")
-
+            st.success("🟢 Low Risk")
         elif prob < 0.6:
-
-            st.warning("Moderate Risk")
-
+            st.warning("🟡 Moderate Risk")
         else:
+            st.error("🔴 High Risk")
 
-            st.error("High Risk")
+        st.info("Liver health depends on enzyme levels and bilirubin.")
 
-        save_history(st.session_state.username,"Liver Prediction",prob)
-
-        explain_prediction(model,X,[])
+        st.session_state.last_prediction = {"disease": "Liver Disease", "probability": prob}
 
 
-# ===============================================================
-# AI PREDICTION PAGE
-# ===============================================================
-
+# ==========================================
+# MAIN PAGE
+# ==========================================
 def prediction_page():
 
-    st.title("AI Disease Prediction")
+    st.title("🚀 AI Disease Prediction System")
 
     model_choice = st.selectbox(
-
         "Choose Prediction Model",
-
         [
-
-        "Heart Disease",
-        "Diabetes",
-        "Kidney Disease",
-        "Liver Disease"
-
+            "Heart Disease",
+            "Diabetes",
+            "Kidney Disease",
+            "Liver Disease"
         ]
-
     )
 
     if model_choice == "Heart Disease":
-
         heart_prediction()
 
     elif model_choice == "Diabetes":
-
         diabetes_prediction()
 
     elif model_choice == "Kidney Disease":
-
         kidney_prediction()
 
     elif model_choice == "Liver Disease":
-
         liver_prediction()
-
 
 # ===============================================================
 # PART 3 END
@@ -934,13 +928,13 @@ def load_xray_model():
 
         model = models.resnet18(pretrained=True)
 
-        model.fc = torch.nn.Linear(model.fc.in_features,4)
+        model.fc = torch.nn.Linear(model.fc.in_features,2)
 
         return model
 
     model = models.resnet18()
 
-    model.fc = torch.nn.Linear(model.fc.in_features,4)
+    model.fc = torch.nn.Linear(model.fc.in_features,2)
 
     model.load_state_dict(torch.load(model_path,map_location="cpu"))
 
@@ -953,165 +947,132 @@ def load_xray_model():
 # IMAGE TRANSFORM
 # ===============================================================
 
-def xray_transform():
+def preprocess_xray(image):
+    import torchvision.transforms as transforms
 
     transform = transforms.Compose([
-
         transforms.Resize((224,224)),
         transforms.ToTensor(),
-
-        transforms.Normalize(
-            mean=[0.485,0.456,0.406],
-            std=[0.229,0.224,0.225]
-        )
-
+        transforms.Normalize([0.485,0.456,0.406],
+                             [0.229,0.224,0.225])
     ])
 
-    return transform
+    return transform(image).unsqueeze(0)
 
 
 # ===============================================================
 # GRAD CAM EXPLAINABLE AI
 # ===============================================================
 
-def gradcam_visualization(model,image_tensor):
+def generate_gradcam(model, image_tensor):
+    import torch
+    import cv2
+    import numpy as np
 
-    try:
+    gradients = []
+    activations = []
 
-        gradients = []
+    def backward_hook(module, grad_in, grad_out):
+        gradients.append(grad_out[0])
 
-        activations = []
+    def forward_hook(module, inp, out):
+        activations.append(out)
 
-        def forward_hook(module,input,output):
+    # Hook last conv layer
+    target_layer = model.layer4[-1]
+    target_layer.register_forward_hook(forward_hook)
+    target_layer.register_backward_hook(backward_hook)
 
-            activations.append(output)
+    output = model(image_tensor)
+    pred_class = output.argmax()
 
-        def backward_hook(module,grad_in,grad_out):
+    model.zero_grad()
+    output[0, pred_class].backward()
 
-            gradients.append(grad_out[0])
+    grads = gradients[0].cpu().data.numpy()[0]
+    acts = activations[0].cpu().data.numpy()[0]
 
-        target_layer = model.layer4
+    weights = np.mean(grads, axis=(1,2))
 
-        target_layer.register_forward_hook(forward_hook)
+    cam = np.zeros(acts.shape[1:], dtype=np.float32)
 
-        target_layer.register_backward_hook(backward_hook)
+    for i, w in enumerate(weights):
+        cam += w * acts[i]
 
-        output = model(image_tensor)
+    cam = np.maximum(cam, 0)
+    cam = cam / cam.max()
 
-        pred = output.argmax()
+    cam = cv2.resize(cam, (224,224))
 
-        output[:,pred].backward()
-
-        grad = gradients[0].mean(dim=[2,3],keepdim=True)
-
-        act = activations[0]
-
-        cam = (grad*act).sum(dim=1).squeeze()
-
-        cam = cam.detach().numpy()
-
-        cam = np.maximum(cam,0)
-
-        cam = cam / cam.max()
-
-        return cam
-
-    except:
-
-        return None
-
+    return cam
 
 # ===============================================================
 # X-RAY ANALYSIS PAGE
 # ===============================================================
 
 def xray_page():
+    st.title("🩻 AI X-ray Analysis (Advanced)")
 
-    st.title("Deep Learning X-Ray Diagnosis")
+    uploaded_file = st.file_uploader("Upload Chest X-ray", type=["jpg","png","jpeg"])
 
-    st.markdown(
-    """
-    Upload a chest X-ray image to analyze potential diseases.
-    The AI model uses **ResNet-18 CNN architecture**.
-    """
-    )
+    if uploaded_file:
+        from PIL import Image
+        import torch
+        import numpy as np
+        import cv2
 
-    file = st.file_uploader("Upload X-ray Image",type=["png","jpg","jpeg"])
+        image = Image.open(uploaded_file).convert("RGB")
+        st.image(image, caption="Uploaded X-ray", use_column_width=True)
 
-    if file is None:
-        return
+        if st.button("Analyze X-ray"):
 
-    image = Image.open(file).convert("RGB")
+            model = load_xray_model()
+            if model is None:
+                return
 
-    st.image(image,width=350)
+            img_tensor = preprocess_xray(image)
 
-    if st.button("Analyze X-ray"):
+            # Prediction
+            output = model(img_tensor)
+            probs = torch.softmax(output, dim=1)
 
-        model = load_xray_model()
+            pred = probs.argmax().item()
+            confidence = probs[0][pred].item()
 
-        if model is None:
-            return
+            classes = ["Normal", "Pneumonia"]
 
-        transform = xray_transform()
+            st.subheader("📊 Prediction Result")
+            st.success(f"Prediction: {classes[pred]}")
+            st.info(f"Confidence: {confidence*100:.2f}%")
 
-        img_tensor = transform(image).unsqueeze(0)
+            # Patient Friendly Explanation
+            st.subheader("🧠 AI Explanation")
 
-        with torch.no_grad():
+            if pred == 1:
+                st.warning("""
+                The model detects patterns similar to pneumonia in the X-ray.
+                This may indicate infection or inflammation in the lungs.
+                Please consult a medical professional for confirmation.
+                """)
+            else:
+                st.success("""
+                The X-ray appears normal with no major abnormalities detected.
+                Maintain a healthy lifestyle and regular checkups.
+                """)
 
-            outputs = model(img_tensor)
+            # Grad-CAM Visualization
+            st.subheader("🔥 Explainable AI (Heatmap)")
 
-            probs = torch.softmax(outputs,1)[0]
+            cam = generate_gradcam(model, img_tensor)
 
-        pred_class = XRAY_CLASSES[probs.argmax()]
+            img_np = np.array(image.resize((224,224)))
+            heatmap = cv2.applyColorMap(np.uint8(255 * cam), cv2.COLORMAP_JET)
 
-        confidence = float(probs.max())
+            superimposed = heatmap * 0.4 + img_np
 
-        st.metric(
-            "Prediction",
-            pred_class,
-            f"{confidence*100:.2f}% confidence"
-        )
+            st.image(superimposed.astype(np.uint8), caption="Grad-CAM Heatmap")
 
-        if pred_class == "Normal":
-
-            st.success(
-            "The X-ray appears normal with no major abnormalities detected."
-            )
-
-        else:
-
-            st.warning(
-            f"Possible signs of **{pred_class}** detected. "
-            "Please consult a medical professional."
-            )
-
-        save_history(
-            st.session_state.username,
-            "Xray Analysis",
-            pred_class
-        )
-
-        # -------------------------------------------------
-        # GRAD CAM
-        # -------------------------------------------------
-
-        st.subheader("Explainable AI — GradCAM Heatmap")
-
-        cam = gradcam_visualization(model,img_tensor)
-
-        if cam is not None:
-
-            fig,ax = plt.subplots()
-
-            ax.imshow(cam,cmap="jet")
-
-            ax.axis("off")
-
-            st.pyplot(fig)
-
-        else:
-
-            st.info("GradCAM visualization unavailable.")
+            st.info("Red areas show regions influencing AI decision.")
 
 
 # ===============================================================
@@ -1340,146 +1301,182 @@ def health_tools_page():
 # GEMINI API SETUP
 # ===============================================================
 
-def init_gemini():
+# ==============================
+# HEALON AI CHATBOT (FINAL)
+# ==============================
 
-    if not GEMINI_AVAILABLE:
+# ==============================
+# HEALON AI CHATBOT (FAST + SMART)
+# ==============================
 
-        return None
+import requests
+import streamlit as st
+import speech_recognition as sr
+import asyncio
+import edge_tts
+import tempfile
+import os
+from playsound import playsound
+
+# ===============================================================
+# AI RESPONSE FUNCTION (FAST + CORRECT LANGUAGE)
+# ===============================================================
+
+def chatbot_response(query):
+    try:
+        # 🔥 FAST LANGUAGE DETECTION (NO LAG)
+        if any(word in query.lower() for word in ["kya","hai","kaise","kyun","mujhe","mera","meri"]):
+            lang_instruction = "Answer STRICTLY in Hindi"
+        else:
+            lang_instruction = "Answer STRICTLY in English"
+
+        response = requests.post(
+            "http://localhost:11434/api/generate",
+            json={
+                "model": "phi3",   # ⚡ faster model (IMPORTANT)
+                "prompt": f"""
+                You are HealOn AI — a professional healthcare assistant.
+
+                Rules:
+                - {lang_instruction}
+                - Keep answer SHORT (max 5 lines)
+                - Be medically accurate
+                - Do NOT give final diagnosis
+                - Give practical advice
+
+                Question: {query}
+                """,
+                "stream": False,
+                "options": {
+                    "temperature": 0.3,
+                    "num_predict": 180
+                }
+            }
+        )
+
+        data = response.json()
+        return data.get("response", "No response")
+
+    except Exception as e:
+        return f"⚠️ Error: {str(e)}"
+
+
+# ===============================================================
+# VOICE OUTPUT (FAST)
+# ===============================================================
+
+async def generate_voice(text, filename):
+    communicate = edge_tts.Communicate(text, "en-IN-NeerjaNeural")
+    await communicate.save(filename)
+
+
+def speak_text(text):
+    try:
+        filename = tempfile.mktemp(".mp3")
+        asyncio.run(generate_voice(text, filename))
+        playsound(filename)
+        os.remove(filename)
+    except:
+        pass
+
+
+# ===============================================================
+# VOICE INPUT (FAST)
+# ===============================================================
+
+def listen_advanced():
+    recognizer = sr.Recognizer()
 
     try:
+        with sr.Microphone() as source:
+            recognizer.adjust_for_ambient_noise(source, duration=0.3)
+            st.info("🎤 Listening...")
 
-        api_key = st.secrets.get("GEMINI_API_KEY",None)
+            audio = recognizer.listen(source, timeout=4, phrase_time_limit=5)
 
-        if api_key is None:
+        st.info("⚡ Processing...")
 
-            api_key = os.environ.get("GEMINI_API_KEY",None)
-
-        if api_key is None:
-
-            st.warning("Gemini API key not configured.")
-
-            return None
-
-        genai.configure(api_key=api_key)
-
-        model = genai.GenerativeModel("gemini-pro")
-
-        return model
+        return recognizer.recognize_google(audio)
 
     except:
-
-        return None
-
-
-# ===============================================================
-# CHAT HISTORY STORAGE
-# ===============================================================
-
-if "chat_history" not in st.session_state:
-
-    st.session_state.chat_history = []
-
-
-# ===============================================================
-# AI RESPONSE FUNCTION
-# ===============================================================
-
-def get_ai_response(prompt):
-
-    model = init_gemini()
-
-    if model is None:
-
-        return "AI service currently unavailable."
-
-    try:
-
-        response = model.generate_content(prompt)
-
-        return response.text
-
-    except:
-
-        return "AI could not generate response."
+        return "⚠️ Try again"
 
 
 # ===============================================================
 # CHATBOT UI
 # ===============================================================
 
-def ai_chatbot():
+def chatbot_ui():
 
-    st.title("AI Medical Assistant")
+    st.title("🤖 HealOn AI Assistant")
 
-    st.markdown(
-    """
-    Ask health questions or understand your AI prediction results.
-    This assistant uses a **Large Language Model (LLM)**.
-    """
+    # ---------------- SESSION ----------------
+    if "chat_history" not in st.session_state:
+        st.session_state.chat_history = []
+
+    if "voice_enabled" not in st.session_state:
+        st.session_state.voice_enabled = True
+
+    # 🔊 Toggle
+    st.session_state.voice_enabled = st.toggle(
+        "🔊 Voice Response",
+        value=st.session_state.voice_enabled
     )
 
-    # show chat history
+    # ---------------- CHAT DISPLAY ----------------
+    for role, msg in st.session_state.chat_history:
+        with st.chat_message("user" if role == "You" else "assistant"):
+            st.write(msg)
 
-    for chat in st.session_state.chat_history:
+    col1, col2 = st.columns([4,1])
+    user_input = ""
 
-        with st.chat_message(chat["role"]):
+    # TEXT
+    with col1:
+        user_input = st.chat_input("Ask your health question...")
 
-            st.write(chat["content"])
+    # VOICE
+    with col2:
+        if st.button("🎤 Speak"):
+            voice_text = listen_advanced()
 
+            if voice_text and "⚠️" not in voice_text:
+                st.success(f"You said: {voice_text}")
+                user_input = voice_text
+            else:
+                st.warning(voice_text)
 
-    # user input
+    # ---------------- RESPONSE ----------------
+    if user_input:
 
-    prompt = st.chat_input("Ask a medical question...")
-
-    if prompt:
-
-        st.session_state.chat_history.append({
-
-            "role":"user",
-            "content":prompt
-
-        })
+        st.session_state.chat_history.append(("You", user_input))
 
         with st.chat_message("user"):
+            st.write(user_input)
 
-            st.write(prompt)
+        # Context from prediction
+        context = ""
+        if "last_prediction" in st.session_state:
+            pred = st.session_state.last_prediction
+            context = f"""
+            Patient Condition:
+            Disease: {pred['disease']}
+            Risk Level: {pred['probability']*100:.2f}%
+            """
 
+        final_query = f"{context}\nUser Question: {user_input}"
 
         with st.chat_message("assistant"):
+            with st.spinner("⚡ Thinking..."):
+                reply = chatbot_response(final_query)
+                reply = reply.strip()
+                st.write(reply)
 
-            with st.spinner("AI thinking..."):
+        # 🔊 Voice
+        if st.session_state.voice_enabled:
+            speak_text(reply)
 
-                answer = get_ai_response(prompt)
-
-                st.write(answer)
-
-        st.session_state.chat_history.append({
-
-            "role":"assistant",
-            "content":answer
-
-        })
-
-
-# ===============================================================
-# AI EXPLANATION FOR PREDICTIONS
-# ===============================================================
-
-def ai_prediction_explanation(disease,probability):
-
-    prompt = f"""
-    Explain the prediction result to a patient.
-
-    Disease: {disease}
-    Probability: {probability}
-
-    Provide a simple explanation and possible precautions.
-    """
-
-    return get_ai_response(prompt)
-
-
-# ===============================================================
+        st.session_state.chat_history.append(("Bot", reply))
 # PART 6 END
 # ===============================================================
 # ===============================================================
@@ -1638,11 +1635,12 @@ def application_router():
     # ----------------------------------------------------------
     # X-RAY ANALYSIS
     # ----------------------------------------------------------
-
-    elif menu == "X-Ray Analysis":
-
+    elif menu =="X-Ray Analysis":
         xray_page()
 
+
+    elif menu =="AI Doctor":
+        chatbot_ui()
 
     # ----------------------------------------------------------
     # PRESCRIPTION OCR
@@ -1666,9 +1664,7 @@ def application_router():
     # AI DOCTOR CHATBOT
     # ----------------------------------------------------------
 
-    elif menu == "AI Doctor":
-
-        ai_chatbot()
+    
 
 
     # ----------------------------------------------------------
